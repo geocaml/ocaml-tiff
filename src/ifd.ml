@@ -684,7 +684,8 @@ let read_entry_raw ?count entry r =
 let pixel_scale t =
   let entry = lookup_exn t.entries ModelPixelScale in
   let scales = read_entry_raw entry t.ro in
-  assert (List.length scales = 3);
+  if List.length scales <> 3 then
+    Error.raise_error Malformed_file "expected three values for the pixel scale";
   List.map (Endian.double t.header.byte_order) scales |> Array.of_list
 
 let document_name t =
@@ -759,13 +760,16 @@ let compression t =
 let tiepoint t =
   let entry = lookup_exn t.entries ModelTiepoint in
   let scales = read_entry_raw entry t.ro in
-  assert (List.length scales mod 6 = 0);
+  if List.length scales mod 6 <> 0 then
+    Error.raise_error Malformed_file
+      "expected the number of tiepoints to be divisible by six";
   List.map (Endian.double t.header.byte_order) scales |> Array.of_list
 
 let transformation t =
   let entry = lookup_exn t.entries ModelTransformation in
   let scales = read_entry_raw entry t.ro in
-  assert (List.length scales = 16);
+  if List.length scales <> 16 then
+    Error.raise_error Malformed_file "expected sixteen transformation scales";
   List.map (Endian.double t.header.byte_order) scales |> Array.of_list
 
 let geo_double_params t =
