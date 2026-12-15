@@ -684,7 +684,8 @@ let read_entry_raw ?count entry r =
 let pixel_scale t =
   let entry = lookup_exn t.entries ModelPixelScale in
   let scales = read_entry_raw entry t.ro in
-  assert (List.length scales = 3);
+  if List.length scales <> 3 then
+    Error.raise_error Malformed_file "expected three values for the pixel scale";
   List.map (Endian.double t.header.byte_order) scales |> Array.of_list
 
 let document_name t =
@@ -759,13 +760,16 @@ let compression t =
 let tiepoint t =
   let entry = lookup_exn t.entries ModelTiepoint in
   let scales = read_entry_raw entry t.ro in
-  assert (List.length scales mod 6 = 0);
+  if List.length scales mod 6 <> 0 then
+    Error.raise_error Malformed_file
+      "expected the number of tiepoints to be divisible by six";
   List.map (Endian.double t.header.byte_order) scales |> Array.of_list
 
 let transformation t =
   let entry = lookup_exn t.entries ModelTransformation in
   let scales = read_entry_raw entry t.ro in
-  assert (List.length scales = 16);
+  if List.length scales <> 16 then
+    Error.raise_error Malformed_file "expected sixteen transformation scales";
   List.map (Endian.double t.header.byte_order) scales |> Array.of_list
 
 let geo_double_params t =
@@ -779,16 +783,17 @@ let string_of_int64 endianness i =
   if endianness = Endian.Little then Cstruct.LE.set_uint64 buf 0 i;
   Cstruct.to_string buf
 
+let geo_ascii_params_raw t =
+  let entry = lookup_exn t.entries GeoAsciiParams in
+  match entry.offset with
+  | Immediate imm -> string_of_int64 t.header.byte_order imm
+  | Offset _ | Read _ ->
+      let ascii = read_entry_raw entry t.ro in
+      Cstruct.concat ascii |> Cstruct.to_string
+
 let geo_ascii_params t =
   (* https://docs.ogc.org/is/19-008r4/19-008r4.html#_requirements_class_geoasciiparamstag *)
-  let entry = lookup_exn t.entries GeoAsciiParams in
-  let s =
-    match entry.offset with
-    | Immediate imm -> string_of_int64 t.header.byte_order imm
-    | Offset _ | Read _ ->
-        let ascii = read_entry_raw entry t.ro in
-        Cstruct.concat ascii |> Cstruct.to_string
-  in
+  let s = geo_ascii_params_raw t in
   let len = String.length s in
   (* Remove the ASCII null byte *)
   let s = String.sub s 0 (len - 1) in
@@ -1005,7 +1010,8 @@ module GeoKeys = struct
     | `Loc i -> (
         match tag_of_int i with
         | GeoAsciiParams ->
-            List.nth (geo_ascii_params t) (Int64.to_int key.offset)
+            let s = geo_ascii_params_raw t in
+            String.sub s (Int64.to_int key.offset) (key.count - 1)
         | _ -> "Unknown")
 
   let semi_major_axis t e =
